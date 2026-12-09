@@ -440,9 +440,9 @@
     ST = st;
     const f = focusPool(st);
     const c = f && f.current;
-    const done = !f || f.status === 'COMPLETE' || !c;
+    const done = !f || f.status === 'COMPLETE' || (!c && !f.waiting);
     document.getElementById('otcLabel').textContent = f ? f.label + (done ? ' draft' : ' · on the clock') : 'Draft';
-    document.getElementById('otcTeam').textContent = !f ? '–' : f.status === 'NOT_STARTED' ? 'Starting soon' : done ? 'Complete' : c.team;
+    document.getElementById('otcTeam').textContent = !f ? '–' : f.status === 'NOT_STARTED' ? 'Starting soon' : done ? 'Complete' : f.waiting ? 'Up next…' : c.team;
     document.getElementById('otcSub').textContent = c && !done ? `Round ${c.round} · Pick ${c.no} of ${f.totalPicks}` : '';
     document.getElementById('statusLine').textContent = !f ? '' : f.extraStatus === 'PENDING' ? 'Paused · deciding 16th picks' : statusLabel(f.status) + (f.clock.timerSec ? '' : ' · no pick timer');
 

@@ -765,6 +765,7 @@
     else if (ps.pending) txt.innerHTML = ps.pending.teamId === D.team.id
       ? `<b>Paused</b> · your pick of ${esc(ps.pending.name)} is waiting for commissioner approval`
       : `<b>Paused</b> · ${esc(ps.pending.team)}'s pick is waiting for commissioner approval`;
+    else if (ps.waiting) txt.innerHTML = `<b>Waiting</b> · the commissioner is choosing who picks next`;
     else if (ps.status === 'COMPLETE' || !ps.current) txt.textContent = D.pool.label + ' draft complete';
     else if (onClock()) txt.innerHTML = `<b>You're on the clock</b> · Pick ${ps.current.no} (Rd ${ps.current.round})`;
     else {

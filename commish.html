@@ -130,7 +130,9 @@
     .extra-panel { margin-top: 14px; padding: 12px; border: 1px solid var(--gold); border-radius: 10px; background: #2a2410; }
     .extra-panel label { display: flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; }
     @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } .form { grid-template-columns: 1fr; } }
-  </style>
+    .jump-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; background: var(--panel-2); border-radius: 8px; }
+  .jump-row select { width: auto; min-width: 180px; }
+</style>
 </head>
 <body>
   <header class="topbar">
@@ -165,6 +167,13 @@
           <button class="btn danger" id="bUndo">Undo last pick</button>
           <button class="btn danger" id="bStop">Stop draft</button>
           <a class="btn" id="boardLink" target="_blank" style="text-decoration:none">Open projector board ↗</a>
+        </div>
+        <div class="jump-row">
+          <span class="muted small">Who picks next:</span>
+          <select id="jumpTeam"></select>
+          <button class="btn primary" id="bJump">Put on the clock</button>
+          <button class="btn" id="bNormal">Back to normal order</button>
+          <span class="muted small" id="jumpNote"></span>
         </div>
         <div class="extra-panel hidden" id="pendPanel">
           <h3>Pick waiting for your approval</h3>
@@ -646,6 +655,13 @@
       if (!confirm(`Give a 16th pick to ${names} and resume?`)) return;
       try { applyState(await api('apiSetExtraPicks', TOKEN, sel, ids)); } catch (e) { toast(errMsg(e), true); }
     };
+    document.getElementById('bJump').onclick = async () => {
+      const id = document.getElementById('jumpTeam').value;
+      try { applyState(await api('apiSetOnClock', TOKEN, sel, id)); toast('On the clock: ' + (ST.teams.find(t => t.id === id) || {}).name); } catch (e) { toast(errMsg(e), true); }
+    };
+    document.getElementById('bNormal').onclick = async () => {
+      try { applyState(await api('apiNormalOrder', TOKEN, sel)); toast('Back to normal order'); } catch (e) { toast(errMsg(e), true); }
+    };
     document.getElementById('bApprove').onclick = async () => {
       try { applyState(await api('apiResolvePending', TOKEN, sel, true)); toast('Approved'); } catch (e) { toast(errMsg(e), true); }
     };
@@ -753,7 +769,7 @@
   function renderClocks() {
     document.getElementById('clocks').innerHTML = ST.pools.map(ps => {
       const c = ps.current;
-      const txt = ps.status === 'NOT_STARTED' ? 'Not started' : ps.extraStatus === 'PENDING' ? '<b>Paused</b> · 16th picks?' : (!c || ps.status === 'COMPLETE') ? 'Complete' :
+      const txt = ps.status === 'NOT_STARTED' ? 'Not started' : ps.extraStatus === 'PENDING' ? '<b>Paused</b> · 16th picks?' : ps.waiting ? '<b>Waiting</b> · pick a team' : (!c || ps.status === 'COMPLETE') ? 'Complete' :
         `${ps.status === 'PAUSED' ? '<b>Paused</b> · ' : ''}<b>${esc(c.team)}</b> · #${c.no}`;
       return `<div class="clock" data-clock="${esc(ps.pool)}"><span class="muted small">${esc(ps.label)}</span><span>${txt}</span><span class="timer"></span></div>`;
     }).join('');
@@ -773,7 +789,19 @@
     document.getElementById('ctlTitle').textContent = ps.label + ' draft';
     document.getElementById('dStatus').textContent = statusLabel(ps.status);
     document.getElementById('dPick').textContent = c && ps.status !== 'COMPLETE' ? `${c.no} / ${ps.totalPicks}` : `${ps.picksMade} / ${ps.totalPicks}`;
-    document.getElementById('dTeam').textContent = c && ps.status !== 'COMPLETE' ? c.team : '–';
+    document.getElementById('dTeam').textContent = c && ps.status !== 'COMPLETE' ? c.team : ps.waiting ? 'Your call' : '–';
+    if (ps.waiting) document.getElementById('dStatus').textContent = 'Waiting · put a team on the clock';
+    // Manual order: jump any team with open picks onto the clock.
+    const js = document.getElementById('jumpTeam'), keep = js.value;
+    js.innerHTML = ps.teamIds.map(id => {
+      const t = ST.teams.find(x => x.id === id), left = ps.slots.filter(sl => sl[2] === id && !ST.picks.some(p => p.pool === ps.pool && p.no === sl[0])).length;
+      return `<option value="${esc(id)}" ${left ? '' : 'disabled'}>${esc(t ? t.name : id)} · ${left} pick${left === 1 ? '' : 's'} left</option>`;
+    }).join('');
+    if (keep && [...js.options].some(o => o.value === keep && !o.disabled)) js.value = keep;
+    const canJump = (ps.status === 'LIVE' || ps.status === 'PAUSED') && !ps.pending && ps.extraStatus !== 'PENDING';
+    document.getElementById('bJump').disabled = !canJump;
+    document.getElementById('bNormal').classList.toggle('hidden', !ps.manual);
+    document.getElementById('jumpNote').textContent = ps.manual ? 'Manual order is on: after each pick the draft waits for you.' : 'Normal snake order.';
     document.getElementById('bStart').disabled = ps.status !== 'NOT_STARTED';
     document.getElementById('bPause').disabled = ps.status !== 'LIVE';
     document.getElementById('bResume').disabled = ps.status !== 'PAUSED' || ps.extraStatus === 'PENDING';
