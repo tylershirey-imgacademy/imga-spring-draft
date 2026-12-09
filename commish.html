@@ -262,9 +262,9 @@
       <h3>Settings</h3>
       <div class="form" id="settingsForm">
         <label>Pick timer (seconds)</label><input type="number" id="sTimer" min="0" max="3600"><span class="hint">0 turns the timer off. Both drafts.</span>
-        <label>When the clock runs out and the queue is empty</label>
-        <select id="sEmpty"><option value="PAUSE">Pause and alert me</option><option value="BEST_AVAILABLE">Take best available by eval</option></select>
-        <span class="hint">With a queue, the top available queued player is always picked.</span>
+        <label>When the clock runs out</label>
+        <span>The draft pauses and alerts you. There are no automatic picks.<select id="sEmpty" hidden><option value="PAUSE">Pause</option></select></span>
+        <span class="hint">Resume gives that team a fresh clock, or use "Pick for the team on the clock".</span>
         <label>Snake order</label><select id="sSnake"><option value="true">On</option><option value="false">Off</option></select><span class="hint">Locked once either draft starts.</span>
         <label>Undrafted players drop down a tier</label><select id="sRoll"><option value="true">Yes</option><option value="false">No</option></select><span class="hint">Yes = once a draft is complete, its undrafted players can be taken by the next tier down.</span>
         <label>Teams can draft down</label><select id="sDown"><option value="true">Yes</option><option value="false">No</option></select><span class="hint">Yes = Regional can take State or JV players, State can take JV players, at any time.</span>
@@ -993,7 +993,7 @@
     const rosterSizes = {};
     document.querySelectorAll('[data-roster]').forEach(i => rosterSizes[i.dataset.roster] = +i.value);
     const input = {
-      timerSec: +v('sTimer'), onEmpty: v('sEmpty'), snake: v('sSnake') === 'true', rollover: v('sRoll') === 'true', draftDown: v('sDown') === 'true', rosterSizes,
+      timerSec: +v('sTimer'), onEmpty: 'PAUSE', snake: v('sSnake') === 'true', rollover: v('sRoll') === 'true', draftDown: v('sDown') === 'true', rosterSizes,
       mins: { P: +v('sMinP'), C: +v('sMinC'), IF: +v('sMinIF'), OF: +v('sMinOF') },
       maxes: { P: +v('sMaxP'), C: +v('sMaxC'), IF: +v('sMaxIF'), OF: +v('sMaxOF') }, twoWayBoth: v('sTwo') === 'true'
     };
