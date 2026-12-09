@@ -185,6 +185,8 @@
         <div class="row" style="margin-top:8px"><button class="btn" id="bSaveOrder">Save order</button><span class="muted small">Snake order flips every other round.</span></div>
         <h3 style="margin-top:18px">Pitchers by team</h3>
         <table class="bal"><thead><tr><th>Team</th><th>Primary P</th><th>Two-way</th><th>Total</th><th>Roster</th></tr></thead><tbody id="pitchRows"></tbody></table>
+        <h3 style="margin-top:18px">Positions by team <span class="small muted">total (primary + secondary)</span></h3>
+        <table class="bal"><thead><tr><th>Team</th><th>P</th><th>C</th><th>IF</th><th>OF</th></tr></thead><tbody id="posRows"></tbody></table>
         <h3 style="margin-top:18px">Recent picks</h3>
         <ul class="order-list" id="recent"></ul>
       </div>
@@ -371,6 +373,19 @@
     const g = new Set(p.group ? [p.group] : []);
     String(p.pos2 || '').split(/[,\/ ]+/).forEach(t => { const x = posGroup(t); if (x) g.add(x); });
     return [...g];
+  }
+  // Per team: for each position group, players who play it as their main position (pri)
+  // and players who list it as a secondary position (sec). A two-way player's pitching counts as secondary P.
+  function positionCounts(st, teamId, byCon) {
+    const out = { P: { pri: 0, sec: 0 }, C: { pri: 0, sec: 0 }, IF: { pri: 0, sec: 0 }, OF: { pri: 0, sec: 0 } };
+    st.picks.forEach(pk => {
+      if (pk.teamId !== teamId) return;
+      const p = byCon[pk.con]; if (!p) return;
+      const prim = p.group || posGroup(p.pos1);
+      if (out[prim]) out[prim].pri++;
+      playsGroups(p).forEach(g => { if (g !== prim && out[g]) out[g].sec++; });
+    });
+    return out;
   }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
@@ -735,6 +750,10 @@
       }
     } else ep.dataset.pool = '';
     renderOrder(); renderRecent(); renderPickResults(); fillRounds(); renderPlaceResults(); renderPlaced();
+    document.getElementById('posRows').innerHTML = ps.teamIds.map(id => {
+      const t = ST.teams.find(x => x.id === id), c = positionCounts(ST, id, byCon);
+      return `<tr><td><b>${esc(t ? t.name : id)}</b></td>${['P', 'C', 'IF', 'OF'].map(g => `<td><b>${c[g].pri + c[g].sec}</b> <span class="muted">(${c[g].pri}+${c[g].sec})</span></td>`).join('')}</tr>`;
+    }).join('');
     document.getElementById('pitchRows').innerHTML = ps.teamIds.map(id => {
       const t = ST.teams.find(x => x.id === id), c = pitcherCounts(ST, id);
       const n = ST.picks.filter(p => p.teamId === id).length;

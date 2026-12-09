@@ -237,6 +237,19 @@
     String(p.pos2 || '').split(/[,\/ ]+/).forEach(t => { const x = posGroup(t); if (x) g.add(x); });
     return [...g];
   }
+  // Per team: for each position group, players who play it as their main position (pri)
+  // and players who list it as a secondary position (sec). A two-way player's pitching counts as secondary P.
+  function positionCounts(st, teamId, byCon) {
+    const out = { P: { pri: 0, sec: 0 }, C: { pri: 0, sec: 0 }, IF: { pri: 0, sec: 0 }, OF: { pri: 0, sec: 0 } };
+    st.picks.forEach(pk => {
+      if (pk.teamId !== teamId) return;
+      const p = byCon[pk.con]; if (!p) return;
+      const prim = p.group || posGroup(p.pos1);
+      if (out[prim]) out[prim].pri++;
+      playsGroups(p).forEach(g => { if (g !== prim && out[g]) out[g].sec++; });
+    });
+    return out;
+  }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
   }
