@@ -250,6 +250,29 @@
     });
     return out;
   }
+  // What a player can be used as (mirrors the server): each group he plays, plus P+X for two-way use.
+  function useOptions(p) {
+    if (!p) return [];
+    const g = playsGroups(p);
+    const out = g.slice();
+    if (g.includes('P')) g.forEach(x => { if (x !== 'P') out.push('P+' + x); });
+    return out;
+  }
+  function defaultUseAs(p) { return p ? (p.group || posGroup(p.pos1) || '') : ''; }
+  const USE_LABEL = { P: 'Pitcher', C: 'Catcher', IF: 'Infielder', OF: 'Outfielder', 'P+C': 'Two-way P + C', 'P+IF': 'Two-way P + IF', 'P+OF': 'Two-way P + OF' };
+  function useLabel(u) { return USE_LABEL[u] || u; }
+  // Per team: how many players are being used at each position (a P+X player counts for both).
+  function useCounts(st, teamId, extraUse) {
+    const c = { P: 0, C: 0, IF: 0, OF: 0 };
+    st.picks.forEach(pk => { if (pk.teamId === teamId) String(pk.useAs || '').split('+').forEach(g => { if (g in c) c[g]++; }); });
+    if (extraUse) String(extraUse).split('+').forEach(g => { if (g in c) c[g]++; });
+    return c;
+  }
+  function overText(st, teamId, use, maxes, skipCon) {
+    const picks = skipCon ? { picks: st.picks.filter(p => p.con !== skipCon) } : st;
+    const c = useCounts(picks, teamId, use);
+    return String(use || '').split('+').filter(g => maxes[g] && c[g] > maxes[g]).map(g => `${g} (${c[g]}, max ${maxes[g]})`).join(' and ');
+  }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
   }

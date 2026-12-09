@@ -166,6 +166,14 @@
           <button class="btn danger" id="bStop">Stop draft</button>
           <a class="btn" id="boardLink" target="_blank" style="text-decoration:none">Open projector board ↗</a>
         </div>
+        <div class="extra-panel hidden" id="pendPanel">
+          <h3>Pick waiting for your approval</h3>
+          <p id="pendText" style="margin:0 0 8px"></p>
+          <div class="row">
+            <button class="btn primary" id="bApprove">Approve pick &amp; resume</button>
+            <button class="btn danger" id="bDeny">Deny, give the clock back</button>
+          </div>
+        </div>
         <div class="extra-panel hidden" id="extraPanel">
           <h3>Round complete: 16th picks?</h3>
           <p class="small" style="margin:0 0 8px">Tick the teams that get one more pick. They pick in this round's order.</p>
@@ -185,7 +193,7 @@
         <div class="row" style="margin-top:8px"><button class="btn" id="bSaveOrder">Save order</button><span class="muted small">Snake order flips every other round.</span></div>
         <h3 style="margin-top:18px">Pitchers by team</h3>
         <table class="bal"><thead><tr><th>Team</th><th>Primary P</th><th>Two-way</th><th>Total</th><th>Roster</th></tr></thead><tbody id="pitchRows"></tbody></table>
-        <h3 style="margin-top:18px">Positions by team <span class="small muted">total (primary + secondary)</span></h3>
+        <h3 style="margin-top:18px">Positions by team <span class="small muted">used as / max · can play (primary + secondary)</span></h3>
         <table class="bal"><thead><tr><th>Team</th><th>P</th><th>C</th><th>IF</th><th>OF</th></tr></thead><tbody id="posRows"></tbody></table>
         <h3 style="margin-top:18px">Recent picks</h3>
         <ul class="order-list" id="recent"></ul>
@@ -265,6 +273,10 @@
         <label>Minimum catchers</label><input type="number" id="sMinC" min="0"><span></span>
         <label>Minimum infielders</label><input type="number" id="sMinIF" min="0"><span></span>
         <label>Minimum outfielders</label><input type="number" id="sMinOF" min="0"><span></span>
+        <label>Max pitchers</label><input type="number" id="sMaxP" min="0"><span class="hint">Soft max by what each player is used as. Going over pauses the draft for your approval. 0 = no max.</span>
+        <label>Max catchers</label><input type="number" id="sMaxC" min="0"><span></span>
+        <label>Max infielders</label><input type="number" id="sMaxIF" min="0"><span></span>
+        <label>Max outfielders</label><input type="number" id="sMaxOF" min="0"><span></span>
         <label>Two-way players count both ways</label><select id="sTwo"><option value="true">Yes</option><option value="false">No</option></select><span class="hint">e.g. an OF/RHP two-way counts toward OF and P.</span>
       </div>
       <div class="row" style="margin-top:14px"><button class="btn primary" id="bSaveSettings">Save settings</button></div>
@@ -386,6 +398,29 @@
       playsGroups(p).forEach(g => { if (g !== prim && out[g]) out[g].sec++; });
     });
     return out;
+  }
+  // What a player can be used as (mirrors the server): each group he plays, plus P+X for two-way use.
+  function useOptions(p) {
+    if (!p) return [];
+    const g = playsGroups(p);
+    const out = g.slice();
+    if (g.includes('P')) g.forEach(x => { if (x !== 'P') out.push('P+' + x); });
+    return out;
+  }
+  function defaultUseAs(p) { return p ? (p.group || posGroup(p.pos1) || '') : ''; }
+  const USE_LABEL = { P: 'Pitcher', C: 'Catcher', IF: 'Infielder', OF: 'Outfielder', 'P+C': 'Two-way P + C', 'P+IF': 'Two-way P + IF', 'P+OF': 'Two-way P + OF' };
+  function useLabel(u) { return USE_LABEL[u] || u; }
+  // Per team: how many players are being used at each position (a P+X player counts for both).
+  function useCounts(st, teamId, extraUse) {
+    const c = { P: 0, C: 0, IF: 0, OF: 0 };
+    st.picks.forEach(pk => { if (pk.teamId === teamId) String(pk.useAs || '').split('+').forEach(g => { if (g in c) c[g]++; }); });
+    if (extraUse) String(extraUse).split('+').forEach(g => { if (g in c) c[g]++; });
+    return c;
+  }
+  function overText(st, teamId, use, maxes, skipCon) {
+    const picks = skipCon ? { picks: st.picks.filter(p => p.con !== skipCon) } : st;
+    const c = useCounts(picks, teamId, use);
+    return String(use || '').split('+').filter(g => maxes[g] && c[g] > maxes[g]).map(g => `${g} (${c[g]}, max ${maxes[g]})`).join(' and ');
   }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
@@ -611,6 +646,13 @@
       if (!confirm(`Give a 16th pick to ${names} and resume?`)) return;
       try { applyState(await api('apiSetExtraPicks', TOKEN, sel, ids)); } catch (e) { toast(errMsg(e), true); }
     };
+    document.getElementById('bApprove').onclick = async () => {
+      try { applyState(await api('apiResolvePending', TOKEN, sel, true)); toast('Approved'); } catch (e) { toast(errMsg(e), true); }
+    };
+    document.getElementById('bDeny').onclick = async () => {
+      if (!confirm('Deny this pick? The team gets its clock back to pick someone else.')) return;
+      try { applyState(await api('apiResolvePending', TOKEN, sel, false)); toast('Denied'); } catch (e) { toast(errMsg(e), true); }
+    };
     document.getElementById('bExtraNone').onclick = async () => {
       if (!confirm(`No 16th picks: finish the ${SP().label} draft?`)) return;
       try { applyState(await api('apiSetExtraPicks', TOKEN, sel, [])); } catch (e) { toast(errMsg(e), true); }
@@ -738,6 +780,15 @@
     document.getElementById('bUndo').disabled = !ST.picks.some(p => p.pool === ps.pool && p.method !== 'placed' && p.method !== 'added');
     document.getElementById('bStop').disabled = ps.status === 'COMPLETE' || ps.status === 'NOT_STARTED';
     if (ps.extraStatus === 'PENDING') document.getElementById('dStatus').textContent = 'Paused · 16th picks?';
+    const pp = document.getElementById('pendPanel');
+    pp.classList.toggle('hidden', !ps.pending);
+    if (ps.pending) {
+      const q = ps.pending;
+      document.getElementById('dStatus').textContent = 'Paused · approval needed';
+      document.getElementById('pendText').innerHTML = `<b>${esc(q.team)}</b> wants <b>${esc(q.name)}</b> as <b>${esc(useLabel(q.useAs))}</b>` +
+        ` (pick ${q.slotNo}${/^autopick/.test(q.method) ? ', from his queue when the clock ran out' : ''}). That puts them over the max: <b>${esc(q.over)}</b>.`;
+    }
+    document.getElementById('bResume').disabled = document.getElementById('bResume').disabled || !!ps.pending;
     const ep = document.getElementById('extraPanel');
     ep.classList.toggle('hidden', ps.extraStatus !== 'PENDING');
     if (ps.extraStatus === 'PENDING') {
@@ -751,8 +802,8 @@
     } else ep.dataset.pool = '';
     renderOrder(); renderRecent(); renderPickResults(); fillRounds(); renderPlaceResults(); renderPlaced();
     document.getElementById('posRows').innerHTML = ps.teamIds.map(id => {
-      const t = ST.teams.find(x => x.id === id), c = positionCounts(ST, id, byCon);
-      return `<tr><td><b>${esc(t ? t.name : id)}</b></td>${['P', 'C', 'IF', 'OF'].map(g => `<td><b>${c[g].pri + c[g].sec}</b> <span class="muted">(${c[g].pri}+${c[g].sec})</span></td>`).join('')}</tr>`;
+      const t = ST.teams.find(x => x.id === id), c = positionCounts(ST, id, byCon), u = useCounts(ST, id), mx = D.settings.maxes || {};
+      return `<tr><td><b>${esc(t ? t.name : id)}</b></td>${['P', 'C', 'IF', 'OF'].map(g => `<td><b style="${mx[g] && u[g] > mx[g] ? 'color:#ff6b5e' : ''}">${u[g]}${mx[g] ? '/' + mx[g] : ''}</b> <span class="muted">· ${c[g].pri + c[g].sec} (${c[g].pri}+${c[g].sec})</span></td>`).join('')}</tr>`;
     }).join('');
     document.getElementById('pitchRows').innerHTML = ps.teamIds.map(id => {
       const t = ST.teams.find(x => x.id === id), c = pitcherCounts(ST, id);
@@ -932,6 +983,8 @@
       `<label>Roster size · ${esc(p.label)}</label><input type="number" min="1" max="40" data-roster="${esc(p.pool)}" value="${s.rosterSizes[p.pool]}"><span class="hint">Base picks per team, before any 16th picks. Locked once that draft starts.</span>`).join('');
     document.getElementById('sMinP').value = s.mins.P; document.getElementById('sMinC').value = s.mins.C;
     document.getElementById('sMinIF').value = s.mins.IF; document.getElementById('sMinOF').value = s.mins.OF;
+    const mx = s.maxes || {};
+    ['P', 'C', 'IF', 'OF'].forEach(g => document.getElementById('sMax' + g).value = mx[g] || 0);
     document.getElementById('sTwo').value = String(s.twoWayBoth);
   }
 
@@ -941,7 +994,8 @@
     document.querySelectorAll('[data-roster]').forEach(i => rosterSizes[i.dataset.roster] = +i.value);
     const input = {
       timerSec: +v('sTimer'), onEmpty: v('sEmpty'), snake: v('sSnake') === 'true', rollover: v('sRoll') === 'true', draftDown: v('sDown') === 'true', rosterSizes,
-      mins: { P: +v('sMinP'), C: +v('sMinC'), IF: +v('sMinIF'), OF: +v('sMinOF') }, twoWayBoth: v('sTwo') === 'true'
+      mins: { P: +v('sMinP'), C: +v('sMinC'), IF: +v('sMinIF'), OF: +v('sMinOF') },
+      maxes: { P: +v('sMaxP'), C: +v('sMaxC'), IF: +v('sMaxIF'), OF: +v('sMaxOF') }, twoWayBoth: v('sTwo') === 'true'
     };
     try { D.settings = await api('apiSaveSettings', TOKEN, input); fillSettings(); toast('Settings saved'); await refresh(); }
     catch (e) { toast(errMsg(e), true); fillSettings(); }

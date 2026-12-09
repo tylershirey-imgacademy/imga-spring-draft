@@ -120,6 +120,12 @@
     .poscounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
     .poscounts div { background: var(--panel-2); border-radius: 8px; padding: 6px; text-align: center; border: 1px solid transparent; }
     .poscounts div.short { border-color: #6b4d14; }
+    .poscounts div.over { border-color: #b3261e; background: rgba(179, 38, 30, .15); }
+    .useas { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .useas select, select.usesel { padding: 3px 6px; font-size: 12px; }
+    select.usesel { margin-left: auto; margin-right: 8px; width: auto; }
+    .overnote { flex-basis: 100%; font-size: 12px; color: #f2b84b; }
+    .overnote:empty { display: none; }
     .poscounts b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
     .poscounts span { font-size: 11px; color: var(--muted); }
     .poscounts em { display: block; font-style: normal; font-size: 10.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; }
@@ -289,6 +295,29 @@
     });
     return out;
   }
+  // What a player can be used as (mirrors the server): each group he plays, plus P+X for two-way use.
+  function useOptions(p) {
+    if (!p) return [];
+    const g = playsGroups(p);
+    const out = g.slice();
+    if (g.includes('P')) g.forEach(x => { if (x !== 'P') out.push('P+' + x); });
+    return out;
+  }
+  function defaultUseAs(p) { return p ? (p.group || posGroup(p.pos1) || '') : ''; }
+  const USE_LABEL = { P: 'Pitcher', C: 'Catcher', IF: 'Infielder', OF: 'Outfielder', 'P+C': 'Two-way P + C', 'P+IF': 'Two-way P + IF', 'P+OF': 'Two-way P + OF' };
+  function useLabel(u) { return USE_LABEL[u] || u; }
+  // Per team: how many players are being used at each position (a P+X player counts for both).
+  function useCounts(st, teamId, extraUse) {
+    const c = { P: 0, C: 0, IF: 0, OF: 0 };
+    st.picks.forEach(pk => { if (pk.teamId === teamId) String(pk.useAs || '').split('+').forEach(g => { if (g in c) c[g]++; }); });
+    if (extraUse) String(extraUse).split('+').forEach(g => { if (g in c) c[g]++; });
+    return c;
+  }
+  function overText(st, teamId, use, maxes, skipCon) {
+    const picks = skipCon ? { picks: st.picks.filter(p => p.con !== skipCon) } : st;
+    const c = useCounts(picks, teamId, use);
+    return String(use || '').split('+').filter(g => maxes[g] && c[g] > maxes[g]).map(g => `${g} (${c[g]}, max ${maxes[g]})`).join(' and ');
+  }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
   }
@@ -427,7 +456,8 @@
 
 <script>
   const TOKEN = (new URLSearchParams(location.search).get('token') || '');
-  let EVAL_TOTAL = 0;   // most evaluators any player had = how many evaluators took part
+  let EVAL_TOTAL = 0;
+  const useChoice = {};   // con -> use-as picked on the card before drafting   // most evaluators any player had = how many evaluators took part
   let D = null;           // bootstrap data
   let ST = null;          // latest state
   let byCon = {};
@@ -579,13 +609,25 @@
     el.innerHTML = playerCardHtml(p) + `<div class="card-actions">
       ${taken ? `<div class="muted">Drafted by ${esc(taken.team)} (pick ${taken.no})</div>` : `
         <button class="btn" id="cardQ">${inQ ? 'Remove from queue' : 'Add to queue'}</button>
+        ${useOptions(p).length > 1 ? `<label class="useas">Use as <select id="cardUse">${useOptions(p).map(u => `<option value="${u}" ${u === (useChoice[p.con] || defaultUseAs(p)) ? 'selected' : ''}>${esc(useLabel(u))}</option>`).join('')}</select></label>` : ''}
         <button class="btn draft" id="cardDraft" ${onClock() && open && !busy ? '' : 'disabled'} title="${!open ? 'Only if he goes undrafted in the ' + esc(poolLabel(ST, p.pool)) + ' draft' : onClock() ? '' : 'Available when you are on the clock'}">Draft ${esc(p.first || p.name)}</button>
-        ${!open ? `<span class="muted small" style="align-self:center">${esc(poolLabel(ST, p.pool))} player · draftable only if he goes undrafted there</span>` : ''}`}
+        ${!open ? `<span class="muted small" style="align-self:center">${esc(poolLabel(ST, p.pool))} player · draftable only if he goes undrafted there</span>` : ''}
+        <div class="overnote" id="overNote"></div>`}
     </div>`;
     if (!taken) {
       document.getElementById('cardQ').onclick = () => toggleQueue(p.con);
       document.getElementById('cardDraft').onclick = () => draft(p.con);
+      const us = document.getElementById('cardUse');
+      if (us) us.onchange = () => { useChoice[p.con] = us.value; showOver(p); };
+      showOver(p);
     }
+  }
+
+  function chosenUse(p) { return useChoice[p.con] || defaultUseAs(p); }
+  function showOver(p) {
+    const el = document.getElementById('overNote'); if (!el) return;
+    const o = overText(ST, D.team.id, chosenUse(p), D.settings.maxes || {});
+    el.innerHTML = o ? `Drafting him as <b>${esc(useLabel(chosenUse(p)))}</b> puts you over the max: ${esc(o)}. The pick will wait for commissioner approval.` : '';
   }
 
   // ---------- queue
@@ -650,11 +692,13 @@
     document.getElementById('rosterCount').textContent = mine.length + ' / ' + rosterSize();
     const counts = { C: 0, IF: 0, OF: 0, P: 0 };
     mine.forEach(pk => { const p = byCon[pk.con]; if (p) groupsFor(p, D.settings.twoWayBoth).forEach(g => counts[g]++); });
-    const pos = positionCounts(ST, D.team.id, byCon);
+    const pos = positionCounts(ST, D.team.id, byCon), used = useCounts(ST, D.team.id), maxes = D.settings.maxes || {};
     document.getElementById('posCounts').innerHTML = ['P', 'C', 'IF', 'OF'].map(g => {
       const min = D.settings.mins[g] || 0;
       const x = pos[g];
-      return `<div class="${counts[g] < min ? 'short' : ''}"><b>${x.pri + x.sec}</b><span>${g} · min ${min}</span><em>${x.pri} primary · ${x.sec} 2nd</em></div>`;
+      const max = maxes[g] || 0;
+      const cls = max && used[g] > max ? 'over' : used[g] < min ? 'short' : '';
+      return `<div class="${cls}"><b>${used[g]}</b><span>${g}</span><em>min ${min}${max ? ' · max ' + max : ''}</em><em>can play ${x.pri + x.sec} (${x.pri}+${x.sec})</em></div>`;
     }).join('');
     const pc = pitcherCounts(ST, D.team.id);
     document.getElementById('pitchLine').innerHTML = `Pitchers: <b>${pc.P}</b> primary · <b>${pc.W}</b> two-way · <b>${pc.P + pc.W}</b> total`;
@@ -666,8 +710,17 @@
       const p = byCon[pk.con] || {};
       const tag = pk.method === 'placed' ? ' <span class="chip small">placed</span>' : pk.method === 'added' ? ' <span class="chip small">added</span>' : '';
       const role = pk.role === 'P' ? ' <span class="chip small P">P</span>' : pk.role === '2W' ? ' <span class="chip small P">2-way</span>' : '';
-      return `<li><span class="pk">${pk.method === 'added' ? '+' : 'R' + pk.round}</span><span class="who"><b>${esc(pk.name)}</b> <span class="muted small">${esc(p.pos1 || pk.pos)}${p.pos2 ? '/' + esc(p.pos2) : ''}</span>${role}${tag}</span><span class="grade ${gradeClass(p.overall)}">${fmtGrade(p.overall)}</span></li>`;
+      const opts = useOptions(p);
+      const useSel = opts.length > 1
+        ? `<select class="usesel" data-use="${esc(pk.con)}" title="Used as">${opts.map(u => `<option value="${u}" ${u === pk.useAs ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>`
+        : `<span class="chip small">${esc(pk.useAs || '')}</span>`;
+      return `<li><span class="pk">${pk.method === 'added' ? '+' : 'R' + pk.round}</span><span class="who"><b>${esc(pk.name)}</b> <span class="muted small">${esc(p.pos1 || pk.pos)}${p.pos2 ? '/' + esc(p.pos2) : ''}</span>${role}${tag}</span>${useSel}<span class="grade ${gradeClass(p.overall)}">${fmtGrade(p.overall)}</span></li>`;
     }).join('') : '<li class="empty">No picks yet.</li>';
+    document.querySelectorAll('#roster select[data-use]').forEach(sel => sel.onchange = async () => {
+      sel.disabled = true;
+      try { applyState(await api('apiSetUseAs', TOKEN, sel.dataset.use, sel.value)); toast('Updated'); }
+      catch (e) { toast(errMsg(e), true); renderRoster(); }
+    });
   }
 
   function poolPicks(st) { return st.picks.filter(p => p.pool === D.pool.pool); }
@@ -709,6 +762,9 @@
     box.classList.toggle('mine', onClock());
     if (ps.status === 'NOT_STARTED') txt.textContent = D.pool.label + ' draft has not started';
     else if (ps.extraStatus === 'PENDING') txt.innerHTML = `<b>Paused</b> · commissioner is deciding on 16th picks`;
+    else if (ps.pending) txt.innerHTML = ps.pending.teamId === D.team.id
+      ? `<b>Paused</b> · your pick of ${esc(ps.pending.name)} is waiting for commissioner approval`
+      : `<b>Paused</b> · ${esc(ps.pending.team)}'s pick is waiting for commissioner approval`;
     else if (ps.status === 'COMPLETE' || !ps.current) txt.textContent = D.pool.label + ' draft complete';
     else if (onClock()) txt.innerHTML = `<b>You're on the clock</b> · Pick ${ps.current.no} (Rd ${ps.current.round})`;
     else {
@@ -739,11 +795,15 @@
     try {
       const chk = await api('apiCheckPick', TOKEN, con);
       let ok = true;
-      if (chk.warning) ok = confirm('Position minimum warning\n\n' + chk.warning + '\n\nDraft ' + p.name + ' anyway?');
-      else ok = confirm('Draft ' + p.name + '?');
+      const over = overText(ST, D.team.id, chosenUse(p), D.settings.maxes || {});
+      const as = useOptions(p).length > 1 ? ' as ' + useLabel(chosenUse(p)) : '';
+      if (over) ok = confirm('Over the position max: ' + over + '\n\nDrafting ' + p.name + as + ' will pause the draft and send the pick to the commissioner for approval. Send it?');
+      else if (chk.warning) ok = confirm('Position minimum warning\n\n' + chk.warning + '\n\nDraft ' + p.name + as + ' anyway?');
+      else ok = confirm('Draft ' + p.name + as + '?');
       if (!ok) return;
-      const r = await api('apiMakePick', TOKEN, con);
-      toast(`You drafted ${r.player} (pick ${r.no})`);
+      const r = await api('apiMakePick', TOKEN, con, chosenUse(p));
+      if (r.pending) toast(`${r.player} is waiting for commissioner approval (over the max: ${r.over}). The draft is paused until he decides.`);
+      else toast(`You drafted ${r.player} (pick ${r.no})`);
       queue = queue.filter(c => c !== con);
       saveQueue();
       const st = await api('apiCoachPoll', TOKEN, -1);
