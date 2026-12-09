@@ -319,6 +319,7 @@
       if (grades.length) html += `<div class="pc-grades">${grades.map(k => `<div><span>${k}</span><b class="${gradeClass(ev.cats[k].avg)}">${fmtGrade(ev.cats[k].avg)}</b></div>`).join('')}</div>`;
       const adm = Object.keys(ev.adm || {});
       const extras = [];
+      if (ev.nEval) extras.push(`Evaluators <b>${ev.nEval}${typeof EVAL_TOTAL !== 'undefined' && EVAL_TOTAL ? ' of ' + EVAL_TOTAL : ''}</b>`);
       if (ev.staffOverall != null) extras.push(`Staff overall <b>${fmtGrade(ev.staffOverall)}</b>`);
       if (ev.hi != null) extras.push(`Evaluator range <b>${fmtGrade(ev.lo)}–${fmtGrade(ev.hi)}</b>`);
       if (ev.placementSummary) extras.push(`Placement <b>${esc(ev.placementSummary)}</b>`);

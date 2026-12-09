@@ -130,6 +130,7 @@
     .roster-panel, .board-panel { display: flex; flex-direction: column; min-height: 0; }
     .board-panel { flex: 1; }
     .empty { color: var(--muted); padding: 8px 2px; }
+    td.lowevals { color: #f2b84b; font-weight: 700; }
     .pitchline { margin: -2px 0 8px; font-size: 12px; color: var(--muted); }
     .pitchline b { color: var(--gold); }
     .pitchtable { display: grid; gap: 4px; margin-bottom: 8px; }
@@ -171,7 +172,7 @@
           <table id="ptable">
             <thead><tr>
               <th data-k="name">Player</th><th data-k="pos1">Pos</th><th data-k="grad">Grad</th><th data-k="bt">B/T</th>
-              <th data-k="lastTeam">Last spring</th><th data-k="overall" class="sorted">Eval</th><th data-k="spread">Spread</th><th></th>
+              <th data-k="lastTeam">Last spring</th><th data-k="overall" class="sorted">Eval</th><th data-k="spread">Spread</th><th data-k="nEval" title="How many evaluators graded him">Evals</th><th></th>
             </tr></thead>
             <tbody></tbody>
           </table>
@@ -356,6 +357,7 @@
       if (grades.length) html += `<div class="pc-grades">${grades.map(k => `<div><span>${k}</span><b class="${gradeClass(ev.cats[k].avg)}">${fmtGrade(ev.cats[k].avg)}</b></div>`).join('')}</div>`;
       const adm = Object.keys(ev.adm || {});
       const extras = [];
+      if (ev.nEval) extras.push(`Evaluators <b>${ev.nEval}${typeof EVAL_TOTAL !== 'undefined' && EVAL_TOTAL ? ' of ' + EVAL_TOTAL : ''}</b>`);
       if (ev.staffOverall != null) extras.push(`Staff overall <b>${fmtGrade(ev.staffOverall)}</b>`);
       if (ev.hi != null) extras.push(`Evaluator range <b>${fmtGrade(ev.lo)}–${fmtGrade(ev.hi)}</b>`);
       if (ev.placementSummary) extras.push(`Placement <b>${esc(ev.placementSummary)}</b>`);
@@ -405,6 +407,7 @@
 
 <script>
   const TOKEN = (new URLSearchParams(location.search).get('token') || '');
+  let EVAL_TOTAL = 0;   // most evaluators any player had = how many evaluators took part
   let D = null;           // bootstrap data
   let ST = null;          // latest state
   let byCon = {};
@@ -423,7 +426,8 @@
       document.body.innerHTML = `<div style="padding:32px">${esc(errMsg(e))}</div>`;
       return;
     }
-    D.players.forEach(p => { p.bt = [p.bats, p.throws].filter(Boolean).join('/'); byCon[p.con] = p; });
+    D.players.forEach(p => { p.bt = [p.bats, p.throws].filter(Boolean).join('/'); p.nEval = p.eval && p.eval.nEval ? p.eval.nEval : null; byCon[p.con] = p; });
+    EVAL_TOTAL = Math.max(0, ...D.players.map(p => p.nEval || 0));
     queue = D.queue.filter(c => byCon[c]);
     document.getElementById('teamPill').textContent = D.team.name + ' · ' + D.coach.name + ' · ' + D.pool.label + ' draft';
     fillFilters();
@@ -516,13 +520,13 @@
   function renderTable() {
     const rows = filtered().sort((a, b) => {
       let x = a[sortKey], y = b[sortKey];
-      const isNum = sortKey === 'overall' || sortKey === 'spread';
+      const isNum = sortKey === 'overall' || sortKey === 'spread' || sortKey === 'nEval';
       if (isNum) { x = x == null ? -1e9 : x; y = y == null ? -1e9 : y; if (!sortAsc) [x, y] = [y, x]; return x - y || a.name.localeCompare(b.name); }
       x = String(x || ''); y = String(y || '');
       return (sortAsc ? x.localeCompare(y) : y.localeCompare(x)) || a.name.localeCompare(b.name);
     });
     const tb = document.querySelector('#ptable tbody');
-    if (!rows.length) { tb.innerHTML = `<tr><td colspan="8" class="empty">No players match these filters.</td></tr>`; return; }
+    if (!rows.length) { tb.innerHTML = `<tr><td colspan="9" class="empty">No players match these filters.</td></tr>`; return; }
     tb.innerHTML = rows.map(p => {
       const taken = drafted[p.con];
       const inQ = queue.includes(p.con);
@@ -532,6 +536,7 @@
         <td>${esc(p.grad)}</td><td>${esc(p.bt)}</td><td>${esc(p.lastTeam || '–')}</td>
         <td class="grade ${gradeClass(p.overall)}">${fmtGrade(p.overall)}</td>
         <td class="num muted">${fmtGrade(p.spread)}</td>
+        <td class="num ${p.nEval != null && EVAL_TOTAL && p.nEval < EVAL_TOTAL / 2 ? 'lowevals' : 'muted'}">${p.nEval == null ? '–' : p.nEval}</td>
         <td>${taken ? '' : `<button class="icon-btn" data-q="${esc(p.con)}" title="${inQ ? 'Remove from queue' : 'Add to queue'}">${inQ ? '★' : '☆'}</button>`}</td>
       </tr>`;
     }).join('');
