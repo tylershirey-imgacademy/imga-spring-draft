@@ -269,6 +269,12 @@
     }
     return g;
   }
+  // Every group a player can fill, primary or secondary (used by the position filter).
+  function playsGroups(p) {
+    const g = new Set(p.group ? [p.group] : []);
+    String(p.pos2 || '').split(/[,\/ ]+/).forEach(t => { const x = posGroup(t); if (x) g.add(x); });
+    return [...g];
+  }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
   }
@@ -508,7 +514,7 @@
     return D.players.filter(p => {
       if (avail && !openToMe(p)) return false;
       if (q && !(p.name + ' ' + p.pos1 + ' ' + p.pos2 + ' ' + p.lastTeam).toLowerCase().includes(q)) return false;
-      if (pos && !groupsFor(p, D.settings.twoWayBoth).includes(pos)) return false;
+      if (pos && !playsGroups(p).includes(pos)) return false;   // primary or secondary position
       if (grad && p.grad !== grad) return false;
       if (fpool && p.pool !== fpool) return false;
       if (team && (p.lastTeam || 'New this year') !== team) return false;

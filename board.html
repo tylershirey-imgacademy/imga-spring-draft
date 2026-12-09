@@ -231,6 +231,12 @@
     }
     return g;
   }
+  // Every group a player can fill, primary or secondary (used by the position filter).
+  function playsGroups(p) {
+    const g = new Set(p.group ? [p.group] : []);
+    String(p.pos2 || '').split(/[,\/ ]+/).forEach(t => { const x = posGroup(t); if (x) g.add(x); });
+    return [...g];
+  }
   function statusLabel(s) {
     return ({ NOT_STARTED: 'Not started', LIVE: 'Live', PAUSED: 'Paused', COMPLETE: 'Complete' })[s] || s;
   }
