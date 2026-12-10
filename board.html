@@ -472,9 +472,12 @@
     return list.reduce((a, p) => (!a || (p.ts || 0) > (a.ts || 0) || ((p.ts || 0) === (a.ts || 0) && p.no > a.no)) ? p : a, null);
   }
 
+  let INJ = {};
+  const injFor = con => INJ[con] ? injIcon({ injury: INJ[con] }) : '';
   function apply(st) {
     syncClock(st);
     ST = st;
+    if (st.injuries) INJ = st.injuries;
     const f = focusPool(st);
     const c = f && f.current;
     const done = !f || f.status === 'COMPLETE' || (!c && !f.waiting);
@@ -484,7 +487,7 @@
     document.getElementById('statusLine').textContent = !f ? '' : f.extraStatus === 'PENDING' ? 'Paused · deciding 16th picks' : statusLabel(f.status) + (f.clock.timerSec ? '' : ' · no pick timer');
 
     const last = latestPick(st, f && latestPick(st, f.pool) ? f.pool : null);
-    document.getElementById('lastWho').textContent = last ? last.name : '–';
+    document.getElementById('lastWho').innerHTML = last ? esc(last.name) + injFor(last.con) : '–';
     const lp = last && poolOf(st, last.pool);
     document.getElementById('lastMeta').textContent = last ? `${last.team} · ${last.pos} · Rd ${last.round}, pick ${last.no}${lp && st.pools.length > 1 ? ' · ' + lp.label : ''}${last.method && last.method.startsWith('autopick') ? ' · auto' : ''}` : '';
     const key = last ? last.pool + last.no : '';
@@ -524,7 +527,7 @@
           const now = ps.current && ps.status !== 'COMPLETE' && ps.status !== 'NOT_STARTED' && ps.current.teamId === t.id && ps.current.round === r;
           const isLatest = latestAll && p && p.pool === latestAll.pool && p.no === latestAll.no;
           html += `<div class="cell ${now ? 'now' : ''} ${isLatest ? 'latest' : ''}" style="${hasSlot ? '' : 'visibility:hidden'}">` +
-            (p ? `<div class="n">${esc(p.name)}</div><div class="p">${esc(p.pos)} · ${p.method === 'placed' ? 'placed' : '#' + p.no}</div>` : `<div class="n">${now ? 'On the clock' : ''}</div>`) +
+            (p ? `<div class="n">${esc(p.name)}${injFor(p.con)}</div><div class="p">${esc(p.pos)} · ${p.method === 'placed' ? 'placed' : '#' + p.no}</div>` : `<div class="n">${now ? 'On the clock' : ''}</div>`) +
             `</div>`;
         });
       }
