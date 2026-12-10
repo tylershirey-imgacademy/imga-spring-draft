@@ -83,6 +83,14 @@
   tbody tr.taken { opacity: .4; }
   .table-wrap { overflow: auto; border-radius: 8px; }
 
+  .inj { display: inline-flex; align-items: center; justify-content: center; vertical-align: -2px; width: 17px; height: 17px; border-radius: 4px; background: rgba(255, 138, 128, .16); cursor: help; outline: none; }
+  .inj svg { fill: #ff8a80; }
+  .inj:hover, .inj:focus { background: rgba(255, 138, 128, .3); }
+  .inj-tip { position: fixed; z-index: 9999; display: none; max-width: 320px; padding: 8px 10px; border-radius: 8px; background: #fff; color: #1b2230; font-size: 12.5px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.35); border-left: 3px solid #ff8a80; pointer-events: none; }
+  .inj-tip b { display: block; color: #b3261e; margin-bottom: 2px; }
+  .inj-tip div + div { color: #5b6475; font-size: 11.5px; margin-top: 3px; }
+  .pc-inj { border-left: 3px solid #ff8a80; padding-left: 10px; }
+  .pc-inj .pc-sub { display: flex; align-items: center; gap: 6px; }
   .chip { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-size: 12px; }
   .chip.C { border-color: #8a5cf6; } .chip.IF { border-color: #3d8bfd; } .chip.OF { border-color: #3fbf7f; } .chip.P { border-color: #f2b84b; }
   .grade { font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -342,6 +350,30 @@
       .then(r => r.json())
       .then(d => { if (!d.ok) throw new Error(d.error || 'Something went wrong.'); return d.result; });
   }
+  /** Light red cross beside an injured player's name; hover shows the trainer note. */
+  function injIcon(p) {
+    const j = p && p.injury;
+    if (!j) return '';
+    const tip = [j.injury, j.status, j.updated ? 'Updated ' + j.updated : ''].filter(Boolean).join('\n');
+    return ` <span class="inj" data-tip="${esc(tip)}" aria-label="Injury: ${esc(tip)}" tabindex="0"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M6 1.5h4v4.5h4.5v4H10v4.5H6V10H1.5V6H6z"/></svg></span>`;
+  }
+  (function () {
+    let tipEl = null;
+    const show = el => {
+      if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'inj-tip'; document.body.appendChild(tipEl); }
+      const lines = el.getAttribute('data-tip').split('\n');
+      tipEl.innerHTML = `<b>${esc(lines[0])}</b>` + lines.slice(1).map(l => `<div>${esc(l)}</div>`).join('');
+      tipEl.style.display = 'block';
+      const r = el.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+      let left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+      let top = r.bottom + 8; if (top + h > window.innerHeight - 8) top = r.top - h - 8;
+      tipEl.style.left = left + 'px'; tipEl.style.top = top + 'px';
+    };
+    const hide = () => { if (tipEl) tipEl.style.display = 'none'; };
+    document.addEventListener('mouseover', e => { const el = e.target.closest && e.target.closest('.inj'); el ? show(el) : hide(); });
+    document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('.inj'); el ? show(el) : hide(); });
+    document.addEventListener('scroll', hide, true);
+  })();
   function errMsg(e) { return (e && (e.message || e.toString())) || 'Something went wrong.'; }
   function toast(msg, isErr) {
     const t = document.createElement('div');
@@ -501,7 +533,7 @@
     const bt = [p.bats, p.throws].filter(Boolean).join('/');
     const htwt = [p.height, p.weight ? p.weight + ' lb' : ''].filter(Boolean).join(' · ');
     let html = `<div class="pc-head">
-        <div><div class="pc-name">${esc(p.name)}</div>
+        <div><div class="pc-name">${esc(p.name)}${injIcon(p)}</div>
         <div class="muted">${esc(p.pos1)}${p.pos2 ? ' / ' + esc(p.pos2) : ''}${/^y/i.test(p.twoWay) ? ' · Two-way' : ''}</div></div>
         <div class="pc-overall ${gradeClass(p.overall)}">${fmtGrade(p.overall)}<span>eval</span></div>
       </div>
@@ -513,6 +545,11 @@
         <div><span>Eval group</span>${esc(p.evalGroup || '–')}</div>
         <div><span>Spread</span>${fmtGrade(p.spread)}</div>
       </div>`;
+    if (p.injury) {
+      const j = p.injury;
+      html += `<div class="pc-section pc-inj"><div class="pc-sub">${injIcon(p)} Injury update${j.updated ? ' · ' + esc(j.updated) : ''}</div>
+        ${j.injury ? `<div><b>${esc(j.injury)}</b></div>` : ''}${j.status ? `<div>${esc(j.status)}</div>` : ''}</div>`;
+    }
     if (ev) {
       const grades = ['Hit', 'Power', 'Glove', 'Arm'].filter(k => ev.cats && ev.cats[k] && ev.cats[k].avg != null);
       html += `<div class="pc-section"><div class="pc-sub">Eval grades (staff average)</div>`;
@@ -863,7 +900,7 @@
   function renderRecent() {
     const list = ST.picks.filter(p => p.pool === sel && p.method !== 'placed' && p.method !== 'added').sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 8);
     document.getElementById('recent').innerHTML = list.length ? list.map(p =>
-      `<li><span class="slot">${p.no}</span><span style="flex:1"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.pos)}</span></span><span class="muted small">${esc(p.team)}${p.method !== 'coach' ? ' · ' + esc(p.method) : ''}</span></li>`
+      `<li><span class="slot">${p.no}</span><span style="flex:1"><b>${esc(p.name)}</b>${injIcon(byCon[p.con])} <span class="muted small">${esc(p.pos)}</span></span><span class="muted small">${esc(p.team)}${p.method !== 'coach' ? ' · ' + esc(p.method) : ''}</span></li>`
     ).join('') : '<li class="muted">No picks yet.</li>';
   }
 
@@ -876,7 +913,7 @@
     const list = D.players.filter(p => p.eligible && !drafted[p.con] && poolOpenTo(ST, p.pool, ps.pool) &&
       (!q || p.name.toLowerCase().includes(q) || (p.pos1 || '').toLowerCase() === q))
       .sort((a, b) => (b.overall ?? -1) - (a.overall ?? -1)).slice(0, 40);
-    tb.innerHTML = list.map(p => `<tr><td><b>${esc(p.name)}</b> <span class="muted small">${esc(p.pos1)}${p.pos2 ? '/' + esc(p.pos2) : ''} · ${esc(p.grad)}${p.pool !== ps.pool ? ' · <span class="chip small">' + esc(poolLabel(ST, p.pool)) + '</span>' : ''}</span></td>
+    tb.innerHTML = list.map(p => `<tr><td><b>${esc(p.name)}</b>${injIcon(p)} <span class="muted small">${esc(p.pos1)}${p.pos2 ? '/' + esc(p.pos2) : ''} · ${esc(p.grad)}${p.pool !== ps.pool ? ' · <span class="chip small">' + esc(poolLabel(ST, p.pool)) + '</span>' : ''}</span></td>
       <td class="grade ${gradeClass(p.overall)}">${fmtGrade(p.overall)}</td>
       <td><button class="btn sm" data-pick="${esc(p.con)}" ${canPick ? '' : 'disabled'}>Draft for ${c ? esc(c.team) : '–'}</button></td></tr>`).join('') ||
       `<tr><td class="muted">No players available to this draft. If players have run out, place one by hand or stop the draft.</td></tr>`;
@@ -914,7 +951,7 @@
     const round = document.getElementById('plRound').value;
     const list = D.players.filter(p => !drafted[p.con] && (p.name.toLowerCase().includes(q) || (p.con || '').toLowerCase() === q))
       .sort((a, b) => (b.pool ? 1 : 0) - (a.pool ? 1 : 0) || a.name.localeCompare(b.name)).slice(0, 25);
-    tb.innerHTML = list.map(p => `<tr><td><b>${esc(p.name)}</b> <span class="muted small">${esc(p.pos1)}${p.pos2 ? '/' + esc(p.pos2) : ''} · ${esc(p.grad)} · ${esc(p.springTeam || 'not on a draft team')}</span>${p.pool ? ' <span class="chip small">' + esc(poolLabel(ST, p.pool)) + '</span>' : ''}</td>
+    tb.innerHTML = list.map(p => `<tr><td><b>${esc(p.name)}</b>${injIcon(p)} <span class="muted small">${esc(p.pos1)}${p.pos2 ? '/' + esc(p.pos2) : ''} · ${esc(p.grad)} · ${esc(p.springTeam || 'not on a draft team')}</span>${p.pool ? ' <span class="chip small">' + esc(poolLabel(ST, p.pool)) + '</span>' : ''}</td>
       <td class="grade ${gradeClass(p.overall)}">${fmtGrade(p.overall)}</td>
       <td><button class="btn sm" data-place="${esc(p.con)}" ${round ? '' : 'disabled'}>${round === 'add' ? 'Add' : 'Place'}</button></td></tr>`).join('') ||
       '<tr><td class="muted">No player found who isn\'t already on a roster.</td></tr>';
@@ -935,7 +972,7 @@
   function renderPlaced() {
     const list = ST.picks.filter(p => p.pool === sel && (p.method === 'placed' || p.method === 'added')).sort((a, b) => a.no - b.no);
     document.getElementById('placedList').innerHTML = list.length ? list.map(p =>
-      `<li><span class="slot">${p.method === 'added' ? '+' : 'R' + p.round}</span><span style="flex:1"><b>${esc(p.name)}</b> <span class="muted small">${esc(p.pos)}</span></span><span class="muted small">${esc(p.team)}${p.method === 'added' ? ' · added' : ''}</span>
+      `<li><span class="slot">${p.method === 'added' ? '+' : 'R' + p.round}</span><span style="flex:1"><b>${esc(p.name)}</b>${injIcon(byCon[p.con])} <span class="muted small">${esc(p.pos)}</span></span><span class="muted small">${esc(p.team)}${p.method === 'added' ? ' · added' : ''}</span>
        <button class="btn sm danger" data-unplace="${p.no}">Remove</button></li>`).join('') : '<li class="muted">None yet.</li>';
   }
 
@@ -973,7 +1010,7 @@
       const pd = pending[p.con] || {};
       const elig = pd.eligible !== undefined ? pd.eligible : p.eligible;
       const d = drafted[p.con];
-      return `<tr class="${pending[p.con] ? 'changed' : ''}"><td><b>${esc(p.name)}</b></td><td class="muted small">${esc(p.con)}</td>
+      return `<tr class="${pending[p.con] ? 'changed' : ''}"><td><b>${esc(p.name)}</b>${injIcon(p)}</td><td class="muted small">${esc(p.con)}</td>
         <td>${esc(p.pos1)}${p.pos2 ? ' <span class="muted small">' + esc(p.pos2) + '</span>' : ''}</td><td>${esc(p.grad)}</td><td class="muted">${esc(p.springTeam || '–')}</td><td>${esc(p.lastTeam || '–')}</td>
         <td class="grade ${gradeClass(p.overall)}">${fmtGrade(p.overall)}</td>
         <td>${p.pool ? esc(poolLabel(ST, p.pool)) : '<span class="muted">–</span>'}</td>
