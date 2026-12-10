@@ -144,6 +144,7 @@
     .cell.rd { background: transparent; color: var(--muted); font-weight: 700; align-items: center; font-size: .85rem; }
     .cell .n { font-weight: 700; font-size: .95rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cell .p { font-size: .72rem; line-height: 1.25; color: var(--muted); white-space: nowrap; }
+    .cell .p .from { color: #f2b84b; font-weight: 700; }
     .cell.now { outline: 3px solid var(--good); background: #12351f; }
     .cell.now .n { color: #7fe0a8; }
     .cell.latest { outline: 3px solid var(--gold); }
@@ -473,6 +474,8 @@
   }
 
   let INJ = {};
+  /** "from State" when a team takes a player from another pool's list. */
+  const fromTag = p => { const fp = p.from && p.from !== p.pool && poolOf(ST, p.from); return fp ? ` · <span class="from">from ${esc(fp.label)}</span>` : ''; };
   const injFor = con => INJ[con] ? injIcon({ injury: INJ[con] }) : '';
   function apply(st) {
     syncClock(st);
@@ -489,7 +492,8 @@
     const last = latestPick(st, f && latestPick(st, f.pool) ? f.pool : null);
     document.getElementById('lastWho').innerHTML = last ? esc(last.name) + injFor(last.con) : '–';
     const lp = last && poolOf(st, last.pool);
-    document.getElementById('lastMeta').textContent = last ? `${last.team} · ${last.pos} · Rd ${last.round}, pick ${last.no}${lp && st.pools.length > 1 ? ' · ' + lp.label : ''}${last.method && last.method.startsWith('autopick') ? ' · auto' : ''}` : '';
+    const lf = last && last.from && last.from !== last.pool && poolOf(st, last.from);
+    document.getElementById('lastMeta').textContent = last ? `${last.team} · ${last.pos} · Rd ${last.round}, pick ${last.no}${lp && st.pools.length > 1 ? ' · ' + lp.label : ''}${lf ? ' · from ' + lf.label : ''}${last.method && last.method.startsWith('autopick') ? ' · auto' : ''}` : '';
     const key = last ? last.pool + last.no : '';
     if (last && lastSeen !== null && key !== lastSeen) {
       const box = document.getElementById('lastBox');
@@ -527,7 +531,7 @@
           const now = ps.current && ps.status !== 'COMPLETE' && ps.status !== 'NOT_STARTED' && ps.current.teamId === t.id && ps.current.round === r;
           const isLatest = latestAll && p && p.pool === latestAll.pool && p.no === latestAll.no;
           html += `<div class="cell ${now ? 'now' : ''} ${isLatest ? 'latest' : ''}" style="${hasSlot ? '' : 'visibility:hidden'}">` +
-            (p ? `<div class="n">${esc(p.name)}${injFor(p.con)}</div><div class="p">${esc(p.pos)} · ${p.method === 'placed' ? 'placed' : '#' + p.no}</div>` : `<div class="n">${now ? 'On the clock' : ''}</div>`) +
+            (p ? `<div class="n">${esc(p.name)}${injFor(p.con)}</div><div class="p">${esc(p.pos)} · ${p.method === 'placed' ? 'placed' : '#' + p.no}${fromTag(p)}</div>` : `<div class="n">${now ? 'On the clock' : ''}</div>`) +
             `</div>`;
         });
       }
